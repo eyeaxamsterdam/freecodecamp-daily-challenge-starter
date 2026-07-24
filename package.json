@@ -1,0 +1,13 @@
+{
+  "name": "freecodecamp-daily-challenge-starter",
+  "version": "1.0.0",
+  "description": "Pull freeCodeCamp's daily coding challenge straight into your IDE, in JavaScript or Python, no copy-pasting required.",
+  "main": "helpers/createDayFiles.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": ["freecodecamp", "daily-challenge", "coding-practice"],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs"
+}
