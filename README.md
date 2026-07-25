@@ -1,70 +1,84 @@
-# freecodecamp-daily-challenge-starter
+# freecodecamp-coding-challenge-daily
 
-Pull freeCodeCamp's [daily coding challenge](https://www.freecodecamp.org/learn/daily-coding-challenge) straight into a ready-to-solve file in your own repo — no visiting freecodecamp.org, no copy-pasting the prompt or tests by hand.
+Files are organized as `YYYY/YYYY-MM/YYYY-MM-DD.js`.
 
-Clone this, run one command, and you've got today's challenge sitting in a file with the description, a starter function, and the real tests wired up and ready to run.
+---
 
-## Requirements
+## Getting today's challenge
 
-- [Node.js](https://nodejs.org/) (uses only built-ins — no `npm install` needed)
-- [Python 3](https://www.python.org/) if you want the Python side too (uses only the standard library)
-
-## Quick start
+Run this from anywhere in your cli:
 
 ```sh
-git clone <this-repo-url>
-cd freecodecamp-daily-challenge-starter
-node helpers/createDayFiles.js
+node ~/path/to/helpers/createDayFiles.js
 ```
 
-That creates today's challenge at `YYYY/YYYY-MM/YYYY-MM-DD.js`, already populated. Open it, fill in the function body, and run it to check your work:
+This creates a file like `2026/2026-07/2026-07-24.js` with the challenge description, a starter function, and the real test cases from freeCodeCamp already inside. No copy-pasting needed. You don't even need to go to freecodecamp.org.
+
+To get a specific day instead of today:
 
 ```sh
-node YYYY/YYYY-MM/YYYY-MM-DD.js
+node helpers/createDayFiles.js 2026-07-25
+node helpers/createDayFiles.js 07-25 **within the same year**
 ```
 
-You'll get a `PASS`/`FAIL` per test and a summary, with a non-zero exit code if anything fails.
+It won't overwrite a file that already exists, so it's safe to run more than once.
 
-## Usage
+---
+
+## Solving and testing
+
+Open the file, write your solution inside the function, then run:
 
 ```sh
-node helpers/createDayFiles.js [date] [language]
+npm test  # runs today's challenge only
+node 2026/2026-07/2026-07-24.js # use on any other day
 ```
 
-**Date** (optional):
-| Format | Example | Meaning |
-|---|---|---|
-| `YYYY-MM-DD` | `2026-07-25` | a specific date |
-| `MM-DD` | `07-25` | a specific date in the current year |
-| _(omitted)_ | | today |
+You'll see a `PASS` or `FAIL` for each test, plus a summary at the end.
 
-**Language** (optional):
-| Value | Meaning |
-|---|---|
-| `js`, `javascript` | JavaScript only (default) |
-| `py`, `python` | Python only |
-| `both`, `all` | both languages |
-| `py js` | both languages — two separate args work too, in any order |
+---
+
+## Refreshing tests
+
+If freeCodeCamp updates a challenge's tests after you already have the file, run:
 
 ```sh
-node helpers/createDayFiles.js                    # today, JavaScript
-node helpers/createDayFiles.js 07-25               # a specific date
-node helpers/createDayFiles.js python              # today, Python
-node helpers/createDayFiles.js 2026-07-25 both     # both languages, a specific date
-node helpers/createDayFiles.js --help              # full usage
+node helpers/syncTests.js
 ```
 
-It never overwrites a file that already exists, so it's always safe to run again.
+This re-fetches the tests and updates the file. Your solution is left untouched. Defaults to today's file. Same date args as above:
+
+```sh
+node helpers/syncTests.js 2026-07-25
+node helpers/syncTests.js 07-25 python
+```
+
+Also works if the file has no tests in it yet.
+
+---
 
 ## How it works
 
-freeCodeCamp's daily challenges live as plain markdown files in their open-source curriculum repo ([`freeCodeCamp/freeCodeCamp`](https://github.com/freeCodeCamp/freeCodeCamp)). The series started **2025-08-11**, one new challenge per day, running through **2026-08-10** — so a given date maps directly to a challenge number, and `helpers/dailyChallenge.js` fetches that challenge's markdown straight from GitHub over `https`, no auth or scraping required.
+The challenges are stored as markdown files in the public [`freeCodeCamp/freeCodeCamp`](https://github.com/freeCodeCamp/freeCodeCamp) repo, under `curriculum/challenges/english/blocks/daily-coding-challenges-javascript/` and `daily-coding-challenges-python/`. The current series runs from **2025-08-11** to **2026-08-10**, one challenge per day. The helper fetches whichever file matches the date you give it.
 
-It then parses out:
-- the title and description, converted from markdown into a plain-text comment block,
-- the starter function signature, with the body emptied out,
-- the real test assertions freeCodeCamp uses to grade the challenge — not a re-typed guess, the actual code.
+You can even work ahead by passing a future date.
 
-If the requested date falls outside the 365-day series, or the fetch fails for any reason (offline, GitHub down, etc.), it creates a blank file instead — you're never left without a file to work in.
+---
 
-Running the generated file executes `helpers/runTests.js` (JavaScript) or `helpers/run_tests.py` (Python) against your implementation.
+## Manual test mode
+
+If you have a file without auto-fetched tests for some reason, you can paste the hint text straight from freecodecamp.org as the second argument. No cleanup needed:
+
+```js
+const runTests = require('../../helpers/runTests');
+runTests(functionName, `
+Waiting:1. functionName(arg1, arg2) should return expectedValue.
+Waiting:2. functionName(arg1, arg2) should return expectedValue.
+`);
+```
+
+## Final Recommendations
+
+Create a snippet for runTests that helps you build it quicker if you ever need.
+Create an alias for node /path/to/helpers/createDayFiles.js like 'fcc'
+Create an alias for node /path/to/helpers/syncTests.js like 'fccsync'

@@ -1,13 +1,21 @@
 {
-  "name": "freecodecamp-daily-challenge-starter",
+  "name": "freecodecamp-coding-challenge-daily",
   "version": "1.0.0",
-  "description": "Pull freeCodeCamp's daily coding challenge straight into your IDE, in JavaScript or Python, no copy-pasting required.",
-  "main": "helpers/createDayFiles.js",
+  "description": "Dates are US format MM-DD-YY",
+  "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node helpers/testToday.js"
   },
-  "keywords": ["freecodecamp", "daily-challenge", "coding-practice"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eyeaxamsterdam/freecodecamp-coding-challenge-daily.git"
+  },
+  "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "commonjs"
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/eyeaxamsterdam/freecodecamp-coding-challenge-daily/issues"
+  },
+  "homepage": "https://github.com/eyeaxamsterdam/freecodecamp-coding-challenge-daily#readme"
 }

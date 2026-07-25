@@ -12,6 +12,18 @@ const blockUrl = (language) =>
 const challengeUrl = (language, id) =>
   `https://raw.githubusercontent.com/freeCodeCamp/freeCodeCamp/main/curriculum/challenges/english/blocks/${BLOCK_NAMES[language]}/${id}.md`;
 
+// The 365-challenge index rarely changes within a single run (e.g. a bulk
+// sync across many dates), so fetch it once per language and reuse it.
+const blockCache = {};
+async function fetchBlock(language) {
+  if (blockCache[language]) return blockCache[language];
+  const res = await fetch(blockUrl(language));
+  if (!res.ok) return null;
+  const data = await res.json();
+  blockCache[language] = data;
+  return data;
+}
+
 function stripInlineCode(text) {
   return text.replace(/`([^`]*)`/g, "$1");
 }
@@ -84,34 +96,129 @@ function emptyPythonFunctionBody(seedCode) {
   return match ? `${match[1]}\n    pass` : seedCode;
 }
 
-// Separates test entries so multi-statement hints (shared local vars across
-// several assert calls) stay grouped instead of being split line-by-line.
-const JS_TEST_SEPARATOR = "// ---";
-const PY_TEST_SEPARATOR = "# ---";
+function extractFnName(content, language) {
+  if (language === "python") {
+    const match = content.match(/def\s+(\w+)\s*\(/);
+    return match ? match[1] : null;
+  }
+  const fnDecl = content.match(/function\s+(\w+)\s*\(/);
+  if (fnDecl) return fnDecl[1];
+  // Arrow function assigned to a const/let, e.g. `const foo = (x) => {`.
+  const arrowDecl = content.match(/(?:const|let)\s+(\w+)\s*=\s*(?:\([^)]*\)|\w+)\s*=>/);
+  return arrowDecl ? arrowDecl[1] : null;
+}
+
+// Finds where a user's own code (above) ends and the regeneratable test
+// tail (below) begins. Normally that's the require/import line immediately
+// before the `runTests(fnName, ...)` / `run_tests(...)` call — split there
+// so it gets regenerated fresh (needsImport: true). A few files declare
+// that import earlier, separated from the call; for those, split at the
+// bare call site instead and leave the stray earlier import in the head
+// untouched (needsImport: false) — regenerating a second one would
+// redeclare `const runTests`, a SyntaxError.
+function findSplitPoint(content, language) {
+  const fnName = extractFnName(content, language);
+  if (!fnName) return null;
+
+  const callRe =
+    language === "python"
+      ? new RegExp(`run_tests\\(\\s*${fnName}\\s*,`)
+      : new RegExp(`runTests\\(\\s*${fnName}\\s*,`);
+  const withImportRe =
+    language === "python"
+      ? new RegExp(`import os\\nimport sys\\n[\\s\\S]*?from helpers\\.run_tests import run_tests\\n\\n${callRe.source}`)
+      : new RegExp(`const runTests = require\\([^)]*\\);\\n${callRe.source}`);
+
+  const withImportMatch = content.match(withImportRe);
+  if (withImportMatch) {
+    return { fnName, splitIndex: withImportMatch.index, needsImport: true };
+  }
+
+  const callMatch = content.match(callRe);
+  if (callMatch) {
+    return { fnName, splitIndex: callMatch.index, needsImport: false };
+  }
+
+  // No test call yet — split at the bare require/import line if present,
+  // or at end-of-file, and let the tail supply a fresh import + call.
+  const bareImportRe =
+    language === "python"
+      ? /import os\nimport sys\n[\s\S]*?from helpers\.run_tests import run_tests\n/
+      : /const runTests = require\([^)]*\);\n?/;
+  const bareImportMatch = content.match(bareImportRe);
+  if (bareImportMatch) {
+    return { fnName, splitIndex: bareImportMatch.index, needsImport: true };
+  }
+
+  return { fnName, splitIndex: content.length, needsImport: true };
+}
+
+// Each assert block becomes one array element — a multi-statement block's
+// own internal lines stay indented for readability, but the array's commas
+// are the only "separator" needed, so no marker text shows up in the file.
+function indentContinuationLines(block) {
+  return block
+    .split("\n")
+    .map((l, i) => (i === 0 ? l : `    ${l}`))
+    .join("\n");
+}
+
+// freeCodeCamp's source text can itself contain literal backslash escapes
+// (e.g. a test input like "---\ntitle: ..."). Embedding that raw inside our
+// own template literal would let *our* wrapper consume those escapes (e.g.
+// collapsing \n into a real newline) before the test code ever runs, which
+// can land a raw newline inside a plain string and break as a syntax error.
+// Doubling backslashes first keeps the original two-character sequence
+// intact through our own literal.
+function escapeForJsTemplateLiteral(text) {
+  return text.replace(/\\/g, "\\\\").replace(/`/g, "\\`").replace(/\$\{/g, "\\${");
+}
+
+function escapeForPythonTripleQuoted(text) {
+  return text.replace(/\\/g, "\\\\").replace(/"""/g, '\\"\\"\\"');
+}
+
+function buildJsTestTail(fnName, assertBlocks, { needsImport = true } = {}) {
+  const items = assertBlocks
+    .map((block) => `    \`${indentContinuationLines(escapeForJsTemplateLiteral(block))}\`,`)
+    .join("\n");
+  const importLine = needsImport ? "const runTests = require('../../helpers/runTests');\n" : "";
+
+  return `${importLine}runTests(${fnName}, [\n${items}\n]);\n`;
+}
+
+function buildPythonTestTail(fnName, assertBlocks, { needsImport = true } = {}) {
+  // Unlike JS, Python's exec() is whitespace-sensitive, so continuation
+  // lines must stay flush-left inside the string — no readability indent.
+  const items = assertBlocks
+    .map((block) => `    """${escapeForPythonTripleQuoted(block)}""",`)
+    .join("\n");
+  const importLines = needsImport
+    ? 'import os\nimport sys\nsys.path.append(os.path.join(os.path.dirname(__file__), "..", ".."))\nfrom helpers.run_tests import run_tests\n\n'
+    : "";
+
+  return `${importLines}run_tests(${fnName}, [\n${items}\n])\n`;
+}
 
 function buildJsFileContent({ title, description, seedCode, assertBlocks }) {
   const fnMatch = seedCode.match(/function\s+(\w+)\s*\(/);
   const fnName = fnMatch ? fnMatch[1] : "solution";
   const emptySeedCode = emptyJsFunctionBody(seedCode);
-  const testBlock = assertBlocks
-    .map((block) => block.split("\n").map((l) => `    ${l}`).join("\n"))
-    .join(`\n    ${JS_TEST_SEPARATOR}\n`);
 
-  return `/*\n${title}\n${description}\n*/\n\n${emptySeedCode}\n\nconst runTests = require('../../helpers/runTests');\nrunTests(${fnName}, \`\n${testBlock}\n\`);\n`;
+  return `/*\n${title}\n${description}\n*/\n\n${emptySeedCode}\n\n${buildJsTestTail(fnName, assertBlocks)}`;
 }
 
 function buildPythonFileContent({ title, description, seedCode, assertBlocks }) {
   const fnMatch = seedCode.match(/def\s+(\w+)\s*\(/);
   const fnName = fnMatch ? fnMatch[1] : "solution";
   const emptySeedCode = emptyPythonFunctionBody(seedCode);
-  const testBlock = assertBlocks.join(`\n${PY_TEST_SEPARATOR}\n`);
 
-  return `"""\n${title}\n${description}\n"""\n\n${emptySeedCode}\n\nimport os\nimport sys\nsys.path.append(os.path.join(os.path.dirname(__file__), "..", ".."))\nfrom helpers.run_tests import run_tests\n\nrun_tests(${fnName}, """\n${testBlock}\n""")\n`;
+  return `"""\n${title}\n${description}\n"""\n\n${emptySeedCode}\n\n${buildPythonTestTail(fnName, assertBlocks)}`;
 }
 
-// year/month/day are the same fields createDayFiles.js already parses from
-// the CLI arg or today's date. language is "javascript" or "python".
-async function fetchDailyChallenge(year, month, day, language = "javascript") {
+// Resolves year/month/day to a challenge number and fetches its markdown.
+// Returns null if the date is outside the 365-day series or the fetch fails.
+async function fetchChallengeMarkdown(year, month, day, language) {
   const target = Date.UTC(year, month - 1, day);
   const challengeNumber = Math.round((target - START_DATE) / MS_PER_DAY) + 1;
 
@@ -119,15 +226,24 @@ async function fetchDailyChallenge(year, month, day, language = "javascript") {
     return null;
   }
 
-  const blockRes = await fetch(blockUrl(language));
-  if (!blockRes.ok) return null;
-  const block = await blockRes.json();
+  const block = await fetchBlock(language);
+  if (!block) return null;
   const entry = block.challengeOrder[challengeNumber - 1];
   if (!entry) return null;
 
   const mdRes = await fetch(challengeUrl(language, entry.id));
   if (!mdRes.ok) return null;
   const md = await mdRes.text();
+
+  return { md, entry };
+}
+
+// year/month/day are the same fields createDayFiles.js already parses from
+// the CLI arg or today's date. language is "javascript" or "python".
+async function fetchDailyChallenge(year, month, day, language = "javascript") {
+  const result = await fetchChallengeMarkdown(year, month, day, language);
+  if (!result) return null;
+  const { md, entry } = result;
 
   const fallbackTitle = entry.title.replace(/^Challenge \d+:\s*/, "");
   const title = extractTitle(md, fallbackTitle);
@@ -148,4 +264,24 @@ async function fetchDailyChallenge(year, month, day, language = "javascript") {
   return buildJsFileContent({ title, description, seedCode, assertBlocks });
 }
 
-module.exports = fetchDailyChallenge;
+// Fetches just the current assert blocks for a date/language, for
+// syncTests.js to refresh an existing file's tests without recreating it.
+async function fetchAssertBlocks(year, month, day, language = "javascript") {
+  const result = await fetchChallengeMarkdown(year, month, day, language);
+  if (!result) return null;
+  const { md } = result;
+
+  const hintsRaw = extractSection(md, "# --hints--");
+  const assertBlocks =
+    language === "python" ? extractPythonAssertBlocks(hintsRaw) : extractJsAssertBlocks(hintsRaw);
+
+  return assertBlocks.length > 0 ? assertBlocks : null;
+}
+
+module.exports = {
+  fetchDailyChallenge,
+  fetchAssertBlocks,
+  buildJsTestTail,
+  buildPythonTestTail,
+  findSplitPoint,
+};
